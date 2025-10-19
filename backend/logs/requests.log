@@ -228,3 +228,5 @@
 2025-10-15T13:19:21.004Z | GET /api/reports/download/1
 2025-10-15T13:20:34.793Z | GET /api/files/download/1
 2025-10-15T13:20:49.149Z | GET /api/files/download/1
+2025-10-19T14:41:16.487Z | POST /api/auth/login
+2025-10-19T14:41:32.879Z | POST /api/auth/logout

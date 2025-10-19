@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import dotenv from "dotenv";
 import axios from "axios";
+import { User, TokenBlacklist } from "../models/index.js";
 
 dotenv.config();
 
@@ -41,13 +42,11 @@ export const register = async (req, res) => {
     // استخراج user_id الجديد
     const userId = result[0]; // حسب قاعدة البيانات لديك، أحياناً تحتاج LAST_INSERT_ID()
 
-    res
-      .status(201)
-      .json({
-        success: true,
-        message: "User registered successfully",
-        user_id: userId,
-      });
+    res.status(201).json({
+      success: true,
+      message: "User registered successfully",
+      user_id: userId,
+    });
   } catch (err) {
     console.error(err);
     res.status(500).json({ success: false, message: "Server error" });
@@ -59,10 +58,13 @@ export const login = async (req, res) => {
   try {
     const { email, password } = req.body;
     // change the qure to be fit with the logical delete
-    const users = await sequelize.query("SELECT * FROM users WHERE email = ? AND (is_deleted IS NULL OR is_deleted = 0)", {
-      replacements: [email],
-      type: sequelize.QueryTypes.SELECT,
-    });
+    const users = await sequelize.query(
+      "SELECT * FROM users WHERE email = ? AND (is_deleted IS NULL OR is_deleted = 0)",
+      {
+        replacements: [email],
+        type: sequelize.QueryTypes.SELECT,
+      }
+    );
 
     const user = users[0];
     if (!user)
@@ -88,7 +90,7 @@ export const login = async (req, res) => {
   }
 };
 
-//LOGICAL DELETE USER 
+//LOGICAL DELETE USER
 export const deleteUser = async (req, res) => {
   try {
     const { user_id } = req.params;
@@ -105,15 +107,12 @@ export const deleteUser = async (req, res) => {
         .json({ success: false, message: "User not found" });
     }
 
-    res
-      .status(200)
-      .json({ success: true, message: "User deleted" });
+    res.status(200).json({ success: true, message: "User deleted" });
   } catch (err) {
     console.error("Delete user error:", err);
     res.status(500).json({ success: false, message: "Server error" });
   }
 };
-
 
 // --- UPDATE USER ---
 export const updateUser = async (req, res) => {
@@ -169,5 +168,45 @@ export const generateAIReport = async (prompt, dataPreview) => {
   } catch (err) {
     console.error("Gemini API error:", err.message);
     return "AI summary unavailable (error)";
+  }
+};
+
+// Logout controller
+
+export const logout = async (req, res) => {
+  try {
+    const token = req.headers.authorization?.split(" ")[1];
+    if (!token) return res.status(400).json({ message: "لم يتم إرسال التوكن" });
+
+    // التحقق من Blacklist
+    const blacklisted = await TokenBlacklist.findOne({ where: { token } });
+    if (blacklisted) {
+      return res
+        .status(400)
+        .json({ message: "هذا التوكن تم تسجيل خروجه مسبقًا" });
+    }
+
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+
+    const user = await User.findOne({
+      where: { user_id: decoded.id, is_deleted: false },
+    });
+
+    if (!user) return res.status(404).json({ message: "المستخدم غير موجود" });
+
+    const expiresAt = new Date(decoded.exp * 1000);
+
+    await TokenBlacklist.create({
+      token,
+      expires_at: expiresAt,
+      user_id: user.user_id,
+    });
+
+    res.status(200).json({ message: "تم تسجيل الخروج بنجاح" });
+  } catch (err) {
+    console.error("Logout error:", err);
+    if (err.name === "TokenExpiredError")
+      return res.status(401).json({ message: "التوكن منتهي الصلاحية بالفعل" });
+    res.status(500).json({ message: "حدث خطأ في الخادم" });
   }
 };
